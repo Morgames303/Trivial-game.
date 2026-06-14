@@ -1,0 +1,430 @@
+import { useState, useEffect, useRef } from "react";
+
+// ============================================================
+// 💡 ANÚNCIOS — substitui os valores abaixo pelo teu AdSense
+// 1. Regista-te em https://adsense.google.com
+// 2. Cria unidades de anúncio e copia o data-ad-client e data-ad-slot
+// ============================================================
+const ADSENSE_CLIENT = "ca-pub-XXXXXXXXXXXXXXXXX"; // <- o teu Publisher ID
+const AD_SLOTS = {
+  banner: "1111111111",        // banner 320x50 (ecrã inicial e resultado)
+  interstitial: "2222222222",  // anúncio entre rondas 300x250
+};
+
+// Componente genérico de anúncio AdSense
+function AdBanner({ slot, format = "auto", style = {} }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    try {
+      if (window.adsbygoogle) {
+        window.adsbygoogle.push({});
+      }
+    } catch (e) {}
+  }, []);
+
+  return (
+    <div style={{ textAlign: "center", ...style }}>
+      <div style={{ fontSize: 10, color: "#bbb", marginBottom: 2, textTransform: "uppercase", letterSpacing: 0.5 }}>
+        Publicidade
+      </div>
+      <ins
+        ref={ref}
+        className="adsbygoogle"
+        style={{ display: "block", minHeight: 60, background: "#f0f0f0", borderRadius: 8 }}
+        data-ad-client={ADSENSE_CLIENT}
+        data-ad-slot={slot}
+        data-ad-format={format}
+        data-full-width-responsive="true"
+      />
+    </div>
+  );
+}
+
+// Anúncio intersticial (entre rondas) — aparece 3s antes de continuar
+function InterstitialAd({ onContinue, category }) {
+  const [countdown, setCountdown] = useState(5);
+  useEffect(() => {
+    const t = setInterval(() => setCountdown(c => {
+      if (c <= 1) { clearInterval(t); return 0; }
+      return c - 1;
+    }), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  return (
+    <div style={{
+      position: "fixed", inset: 0, background: "rgba(0,0,0,0.85)",
+      display: "flex", alignItems: "center", justifyContent: "center",
+      zIndex: 999, padding: 24,
+    }}>
+      <div style={{
+        background: "#fff", borderRadius: 24, padding: 24, width: "100%", maxWidth: 360,
+        textAlign: "center", boxShadow: "0 8px 40px rgba(0,0,0,0.3)"
+      }}>
+        <div style={{ fontSize: 13, color: "#aaa", marginBottom: 12, textTransform: "uppercase", letterSpacing: 1 }}>
+          Publicidade
+        </div>
+
+        {/* Zona do anúncio 300x250 */}
+        <div style={{
+          width: "100%", height: 250, background: "#f5f5f5", borderRadius: 12,
+          display: "flex", alignItems: "center", justifyContent: "center",
+          marginBottom: 20, border: "1px dashed #ddd", overflow: "hidden"
+        }}>
+          <ins
+            className="adsbygoogle"
+            style={{ display: "block" }}
+            data-ad-client={ADSENSE_CLIENT}
+            data-ad-slot={AD_SLOTS.interstitial}
+            data-ad-format="rectangle"
+          />
+          {/* Placeholder visual enquanto o AdSense não está ativo */}
+          <div style={{ color: "#ccc", fontSize: 13 }}>Anúncio 300×250</div>
+        </div>
+
+        <button
+          onClick={onContinue}
+          disabled={countdown > 0}
+          style={{
+            background: countdown > 0 ? "#eee" : category.color,
+            color: countdown > 0 ? "#aaa" : "#fff",
+            border: "none", borderRadius: 14, padding: "14px 32px",
+            fontWeight: 800, fontSize: 15, cursor: countdown > 0 ? "not-allowed" : "pointer",
+            width: "100%", transition: "background 0.3s",
+          }}
+        >
+          {countdown > 0 ? `Continuar em ${countdown}s…` : "▶ Continuar"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================
+
+const CATEGORIES = [
+  { id: "science", label: "🔬 Ciência", color: "#4ECDC4" },
+  { id: "history", label: "🏛️ História", color: "#FFE66D" },
+  { id: "geography", label: "🌍 Geografia", color: "#A8E6CF" },
+  { id: "sports", label: "⚽ Desporto", color: "#FF8B94" },
+  { id: "culture", label: "🎬 Cultura Pop", color: "#C3A6FF" },
+  { id: "nature", label: "🌿 Natureza", color: "#88D8B0" },
+];
+
+const PROMPT_FOR_CATEGORY = (cat) => `
+You are a trivia question generator. Generate 5 trivia questions in European Portuguese about the category: "${cat}".
+Respond ONLY with a valid JSON array (no markdown, no explanation) in this exact format:
+[
+  {
+    "question": "...",
+    "options": ["A) ...", "B) ...", "C) ...", "D) ..."],
+    "answer": 0
+  }
+]
+The "answer" field is the index (0-3) of the correct option. Make the questions interesting and of medium difficulty.
+`.trim();
+
+function LoadingDots() {
+  return (
+    <div style={{ display: "flex", gap: 8, justifyContent: "center", alignItems: "center", padding: 32 }}>
+      {[0, 1, 2].map((i) => (
+        <div key={i} style={{
+          width: 12, height: 12, borderRadius: "50%", background: "#C3A6FF",
+          animation: `bounce 1.2s ${i * 0.2}s infinite ease-in-out`,
+        }} />
+      ))}
+      <style>{`@keyframes bounce { 0%,80%,100%{transform:scale(0.6);opacity:0.4} 40%{transform:scale(1.1);opacity:1} }`}</style>
+    </div>
+  );
+}
+
+function CategoryScreen({ onSelect, scores }) {
+  return (
+    <div style={{ padding: "24px 20px", fontFamily: "'Inter', sans-serif" }}>
+      <div style={{ textAlign: "center", marginBottom: 24 }}>
+        <div style={{ fontSize: 42, marginBottom: 8 }}>🧠</div>
+        <h1 style={{ margin: 0, fontSize: 28, fontWeight: 800, color: "#1a1a2e", letterSpacing: -1 }}>
+          Trivia IA
+        </h1>
+        <p style={{ color: "#666", marginTop: 6, fontSize: 14 }}>
+          Perguntas geradas em tempo real por IA
+        </p>
+      </div>
+
+      {/* 📢 ANÚNCIO BANNER — topo ecrã inicial */}
+      <AdBanner slot={AD_SLOTS.banner} style={{ marginBottom: 20 }} />
+
+      <p style={{ fontWeight: 700, fontSize: 13, color: "#999", letterSpacing: 1, textTransform: "uppercase", marginBottom: 12 }}>
+        Escolhe uma categoria
+      </p>
+
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        {CATEGORIES.map((cat) => (
+          <button
+            key={cat.id}
+            onClick={() => onSelect(cat)}
+            style={{
+              background: cat.color + "22", border: `2px solid ${cat.color}`,
+              borderRadius: 16, padding: "18px 12px", cursor: "pointer",
+              textAlign: "center", transition: "transform 0.1s", position: "relative",
+            }}
+            onMouseDown={(e) => (e.currentTarget.style.transform = "scale(0.96)")}
+            onMouseUp={(e) => (e.currentTarget.style.transform = "scale(1)")}
+          >
+            <div style={{ fontSize: 28 }}>{cat.label.split(" ")[0]}</div>
+            <div style={{ fontSize: 13, fontWeight: 700, color: "#1a1a2e", marginTop: 4 }}>
+              {cat.label.split(" ").slice(1).join(" ")}
+            </div>
+            {scores[cat.id] !== undefined && (
+              <div style={{
+                position: "absolute", top: 8, right: 8,
+                background: cat.color, color: "#fff", borderRadius: 20,
+                fontSize: 11, fontWeight: 800, padding: "2px 7px"
+              }}>{scores[cat.id]}/5</div>
+            )}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function QuizScreen({ category, onFinish, onBack }) {
+  const [questions, setQuestions] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [current, setCurrent] = useState(0);
+  const [selected, setSelected] = useState(null);
+  const [score, setScore] = useState(0);
+  const [answered, setAnswered] = useState(false);
+  const [timeLeft, setTimeLeft] = useState(20);
+  const [showAd, setShowAd] = useState(false); // anúncio entre perguntas
+  const timerRef = useRef(null);
+
+  useEffect(() => { fetchQuestions(); return () => clearInterval(timerRef.current); }, []);
+
+  useEffect(() => {
+    if (questions.length > 0 && !answered) {
+      setTimeLeft(20);
+      clearInterval(timerRef.current);
+      timerRef.current = setInterval(() => {
+        setTimeLeft((t) => {
+          if (t <= 1) { clearInterval(timerRef.current); setAnswered(true); setSelected(-1); return 0; }
+          return t - 1;
+        });
+      }, 1000);
+    }
+    return () => clearInterval(timerRef.current);
+  }, [current, questions, answered]);
+
+  async function fetchQuestions() {
+    setLoading(true); setError(null);
+    try {
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "claude-sonnet-4-20250514",
+          max_tokens: 1000,
+          messages: [{ role: "user", content: PROMPT_FOR_CATEGORY(category.label) }],
+        }),
+      });
+      const data = await res.json();
+      const text = data.content.map((b) => b.text || "").join("");
+      const clean = text.replace(/```json|```/g, "").trim();
+      setQuestions(JSON.parse(clean));
+    } catch (e) { setError("Não foi possível gerar perguntas. Tenta novamente."); }
+    setLoading(false);
+  }
+
+  function handleSelect(idx) {
+    if (answered) return;
+    clearInterval(timerRef.current);
+    setSelected(idx);
+    setAnswered(true);
+    if (idx === questions[current].answer) setScore((s) => s + 1);
+  }
+
+  function handleNext() {
+    const isLast = current + 1 >= questions.length;
+    if (isLast) {
+      onFinish(score + (selected === questions[current]?.answer ? 1 : 0));
+    } else {
+      // 📢 Mostrar anúncio intersticial a cada 2 perguntas (perguntas 2 e 4)
+      if ((current + 1) % 2 === 0) {
+        setShowAd(true);
+      } else {
+        advanceQuestion();
+      }
+    }
+  }
+
+  function advanceQuestion() {
+    setCurrent((c) => c + 1);
+    setSelected(null);
+    setAnswered(false);
+    setShowAd(false);
+  }
+
+  if (loading) return (
+    <div style={{ padding: 24, fontFamily: "'Inter', sans-serif" }}>
+      <button onClick={onBack} style={{ background: "none", border: "none", cursor: "pointer", color: "#888", fontSize: 22, padding: 0, marginBottom: 16 }}>←</button>
+      <div style={{ textAlign: "center", marginTop: 40 }}>
+        <div style={{ fontSize: 36 }}>{category.label.split(" ")[0]}</div>
+        <p style={{ color: "#555", marginTop: 12 }}>A gerar perguntas com IA…</p>
+        <LoadingDots />
+      </div>
+    </div>
+  );
+
+  if (error) return (
+    <div style={{ padding: 24, fontFamily: "'Inter', sans-serif", textAlign: "center" }}>
+      <p style={{ color: "#e74c3c" }}>{error}</p>
+      <button onClick={fetchQuestions} style={{ padding: "12px 24px", borderRadius: 12, background: category.color, border: "none", cursor: "pointer", fontWeight: 700 }}>
+        Tentar novamente
+      </button>
+    </div>
+  );
+
+  if (!questions.length) return null;
+
+  const q = questions[current];
+  const isLast = current + 1 >= questions.length;
+  const timerPct = (timeLeft / 20) * 100;
+
+  return (
+    <div style={{ padding: "20px", fontFamily: "'Inter', sans-serif", minHeight: "100vh", background: "#fafafa" }}>
+      {/* 📢 Anúncio intersticial entre perguntas */}
+      {showAd && <InterstitialAd onContinue={advanceQuestion} category={category} />}
+
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>
+        <button onClick={onBack} style={{ background: "none", border: "none", cursor: "pointer", color: "#888", fontSize: 22, padding: 0 }}>←</button>
+        <div style={{ fontWeight: 700, fontSize: 13, color: "#666" }}>{current + 1} / {questions.length}</div>
+        <div style={{ background: category.color + "33", color: "#333", borderRadius: 20, padding: "4px 12px", fontWeight: 700, fontSize: 13 }}>
+          ⭐ {score}
+        </div>
+      </div>
+
+      <div style={{ height: 6, background: "#eee", borderRadius: 99, marginBottom: 24, overflow: "hidden" }}>
+        <div style={{
+          height: "100%", borderRadius: 99, width: `${timerPct}%`,
+          background: timeLeft > 10 ? category.color : timeLeft > 5 ? "#FFE66D" : "#FF8B94",
+          transition: "width 1s linear, background 0.3s",
+        }} />
+      </div>
+      <div style={{ textAlign: "right", fontSize: 12, color: "#aaa", marginTop: -18, marginBottom: 12 }}>{timeLeft}s</div>
+
+      <div style={{
+        background: "#fff", borderRadius: 20, padding: "24px 20px",
+        boxShadow: "0 2px 16px rgba(0,0,0,0.07)", marginBottom: 20,
+        border: `2px solid ${category.color}44`
+      }}>
+        <div style={{ fontSize: 12, fontWeight: 700, color: category.color, textTransform: "uppercase", letterSpacing: 1, marginBottom: 10 }}>
+          {category.label}
+        </div>
+        <div style={{ fontSize: 18, fontWeight: 700, color: "#1a1a2e", lineHeight: 1.4 }}>{q.question}</div>
+      </div>
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 20 }}>
+        {q.options.map((opt, idx) => {
+          let bg = "#fff", border = "2px solid #eee", color = "#1a1a2e";
+          if (answered) {
+            if (idx === q.answer) { bg = "#A8E6CF"; border = "2px solid #4caf50"; color = "#1b5e20"; }
+            else if (idx === selected && selected !== q.answer) { bg = "#FF8B9455"; border = "2px solid #e74c3c"; color = "#7f0000"; }
+          }
+          return (
+            <button key={idx} onClick={() => handleSelect(idx)} style={{
+              background: bg, border, borderRadius: 14, padding: "16px 18px",
+              textAlign: "left", cursor: answered ? "default" : "pointer",
+              fontSize: 15, color, fontWeight: answered && idx === q.answer ? 700 : 500,
+              transition: "background 0.2s, border 0.2s", boxShadow: "0 1px 6px rgba(0,0,0,0.04)",
+            }}>
+              {opt}
+              {answered && idx === q.answer && <span style={{ float: "right" }}>✅</span>}
+              {answered && idx === selected && selected !== q.answer && <span style={{ float: "right" }}>❌</span>}
+            </button>
+          );
+        })}
+      </div>
+
+      {answered && (
+        <div style={{ textAlign: "center" }}>
+          <div style={{ marginBottom: 16, fontSize: 15, fontWeight: 600, color: selected === q.answer ? "#2e7d32" : selected === -1 ? "#e65100" : "#c62828" }}>
+            {selected === q.answer ? "🎉 Correto!" : selected === -1 ? "⏰ Tempo esgotado!" : "😕 Errado!"}
+          </div>
+          <button onClick={handleNext} style={{
+            background: category.color, border: "none", borderRadius: 16,
+            padding: "16px 48px", fontWeight: 800, fontSize: 16, cursor: "pointer",
+            color: "#fff", boxShadow: `0 4px 16px ${category.color}88`,
+          }}>
+            {isLast ? "Ver resultado" : "Próxima →"}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ResultScreen({ category, score, total, onRetry, onHome }) {
+  const pct = Math.round((score / total) * 100);
+  const emoji = pct === 100 ? "🏆" : pct >= 80 ? "🥇" : pct >= 60 ? "🥈" : pct >= 40 ? "🥉" : "😅";
+  const msg = pct === 100 ? "Perfeito! Incrível!" : pct >= 80 ? "Muito bem!" : pct >= 60 ? "Bom trabalho!" : pct >= 40 ? "Podes melhorar!" : "Continua a praticar!";
+
+  return (
+    <div style={{ padding: "32px 24px", fontFamily: "'Inter', sans-serif", textAlign: "center", minHeight: "100vh", background: "#fafafa" }}>
+      <div style={{ fontSize: 72, marginBottom: 12 }}>{emoji}</div>
+      <h2 style={{ margin: 0, fontSize: 26, fontWeight: 800, color: "#1a1a2e" }}>{msg}</h2>
+      <p style={{ color: "#666", marginTop: 6 }}>Categoria: {category.label}</p>
+
+      <div style={{
+        background: "#fff", borderRadius: 24, padding: "28px 24px",
+        boxShadow: "0 2px 20px rgba(0,0,0,0.08)", margin: "20px 0",
+        border: `2px solid ${category.color}`
+      }}>
+        <div style={{ fontSize: 64, fontWeight: 900, color: category.color }}>{score}</div>
+        <div style={{ color: "#999", fontSize: 16 }}>de {total} perguntas</div>
+        <div style={{ marginTop: 16, height: 10, background: "#eee", borderRadius: 99, overflow: "hidden" }}>
+          <div style={{ width: `${pct}%`, height: "100%", background: category.color, borderRadius: 99, transition: "width 1s ease" }} />
+        </div>
+        <div style={{ marginTop: 8, fontWeight: 700, color: category.color, fontSize: 18 }}>{pct}%</div>
+      </div>
+
+      {/* 📢 ANÚNCIO BANNER — ecrã de resultado */}
+      <AdBanner slot={AD_SLOTS.banner} style={{ marginBottom: 20 }} />
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <button onClick={onRetry} style={{
+          background: category.color, border: "none", borderRadius: 16,
+          padding: "16px", fontWeight: 800, fontSize: 16, cursor: "pointer",
+          color: "#fff", boxShadow: `0 4px 16px ${category.color}88`,
+        }}>🔄 Jogar novamente</button>
+        <button onClick={onHome} style={{
+          background: "#fff", border: "2px solid #eee", borderRadius: 16,
+          padding: "16px", fontWeight: 700, fontSize: 16, cursor: "pointer", color: "#555",
+        }}>🏠 Escolher categoria</button>
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  const [screen, setScreen] = useState("home");
+  const [category, setCategory] = useState(null);
+  const [score, setScore] = useState(0);
+  const [categoryScores, setCategoryScores] = useState({});
+
+  function handleSelectCategory(cat) { setCategory(cat); setScore(0); setScreen("quiz"); }
+  function handleFinish(finalScore) {
+    setScore(finalScore);
+    setCategoryScores((s) => ({ ...s, [category.id]: finalScore }));
+    setScreen("result");
+  }
+
+  return (
+    <div style={{ maxWidth: 420, margin: "0 auto", minHeight: "100vh", background: "#fafafa", boxShadow: "0 0 40px rgba(0,0,0,0.1)" }}>
+      {screen === "home" && <CategoryScreen onSelect={handleSelectCategory} scores={categoryScores} />}
+      {screen === "quiz" && category && <QuizScreen category={category} onFinish={handleFinish} onBack={() => setScreen("home")} />}
+      {screen === "result" && <ResultScreen category={category} score={score} total={5} onRetry={() => { setScore(0); setScreen("quiz"); }} onHome={() => setScreen("home")} />}
+    </div>
+  );
+}
